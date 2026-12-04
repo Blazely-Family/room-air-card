@@ -308,7 +308,7 @@ var RoomAirCardEditor = class extends HTMLElement {
 };
 
 // src/room-air-card.js
-var VERSION = "0.1.1";
+var VERSION = "0.2.0";
 var RoomAirCard = class extends HTMLElement {
   static getConfigElement() {
     return document.createElement("room-air-card-editor");

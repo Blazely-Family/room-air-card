@@ -7,7 +7,7 @@ import { buildView, LAYOUTS, ACTIONS, GESTURES } from "./nodes/pipeline.js";
 import { STYLES } from "./nodes/styles.js";
 import { RoomAirCardEditor } from "./nodes/editor.js";
 
-const VERSION = "0.1.1";
+const VERSION = "0.2.0";
 
 class RoomAirCard extends HTMLElement {
   static getConfigElement() { return document.createElement("room-air-card-editor"); }
