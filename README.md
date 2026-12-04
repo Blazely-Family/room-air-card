@@ -1,24 +1,25 @@
 # Room Air Card
 
-A Home Assistant dashboard card for air purifiers. It shows the purifier's mode, fan speed, an air reading and filter life, and can optionally show heat/cool controls beside them, for all-in-one heater/cooler/purifier units.
+A Home Assistant dashboard card for air purifiers. It shows what the purifier is doing and how clean the air is, with one row of controls.
 
 It works with any `fan` entity that reports `percentage_step` and `preset_modes`, whatever the brand.
 
 ## What it shows
 
-- **Header:** an icon (tap to toggle), the name, and one line of status, e.g. `Auto · PM2.5 7 µg/m³ · 63%`.
-  - The icon is calm on Auto/Sleep (any preset) and turns red on a hand-picked speed, so you can see at a glance when someone has overridden Auto.
-  - The air reading turns amber at or above `air_high` (default 15 µg/m³, the WHO 24-hour PM2.5 guideline).
-- **Mode row:** Off, then each preset the fan offers (e.g. Auto, Sleep).
-- **Speed row:** one button per speed step.
-- **Heat/cool side (optional):** current temperature, target with − / +, and mode buttons.
+- **Header:** an icon (tap to toggle), the name, and one line of words, e.g. `Auto · Air good`.
+  - The air words follow the US EPA AQI bands (good, moderate, sensitive, unhealthy, very unhealthy, hazardous), coloured green to maroon, from the worst of your PM2.5 / PM10 sensors.
+  - While the purifier is off the line just says `Off`: many purifiers stop sampling in standby, so the card doesn't show a stale reading.
+  - An amber filter icon appears when filter life is at or below `filter_due` (default 10%).
+  - The icon is amber on a preset (Auto, Sleep) and red on a hand-picked speed, so you can see when someone has overridden Auto.
+- **Mode pill:** Off · each preset (e.g. Auto, Sleep) · each speed. Exactly one is lit.
+- **Gestures:** like the tile card. Tap toggles, hold does nothing, double tap opens more-info. Change them with `tap_action`, `hold_action` and `double_tap_action`.
 
 Two layouts:
 
 | layout | grid size | shows |
 |---|---|---|
-| `full` (default) | 6 × 3 (12 × 3 with heat/cool) | header, mode row, speed row, heat/cool side |
-| `compact` | 6 × 1 | header only |
+| `full` (default) | 6 × 2 | header + mode pill |
+| `compact` | 6 × 1 | header only; double tap for the controls |
 
 ## Install
 
@@ -35,12 +36,13 @@ type: custom:room-air-card
 fan: fan.bedroom_purifier            # required
 name: Bedroom                        # optional
 layout: full                         # full | compact
-air_sensor: sensor.bedroom_pm2_5     # optional
-air_label: PM2.5                     # optional, defaults from the sensor's device class
-air_high: 15                         # optional
-filter_sensor: sensor.bedroom_filter_life   # optional, percent remaining
-climate: climate.bedroom_heater      # optional heat/cool side
-climate_modes: [off, heat, cool]     # optional, blank = all the entity offers
+air_sensors:                         # optional; labels and bands come from device class
+  - sensor.bedroom_pm2_5
+  - sensor.bedroom_pm10
+filter_sensor: sensor.bedroom_filter_life   # optional, percent left (0 = replace)
+filter_due: 10                       # optional, default 10
+double_tap_action:                   # optional, standard HA actions
+  action: more-info
 ```
 
 All entity ids above are examples.
@@ -53,14 +55,15 @@ The card is a small pipeline of single-job files ("nodes"). Each file starts wit
 hass + config
    │
    ▼  1. READERS  (read-*.js)      entity states  → plain facts
-   │     read-fan, read-climate, read-air, read-filter
-   ▼  2. PICKERS  (pick-*.js)      facts          → tone, status words, icon
-   │     pick-tone, pick-status, pick-icon
+   │     read-fan, read-air, read-filter
+   ▼  2. PICKERS  (pick-*.js)      facts          → tone, status words, icon, air band
+   │     pick-tone, pick-status, pick-icon, pick-air-band
    ▼  3. LAYOUTS  (render-*.js)    view           → HTML
+   │     full    = header + mode pill
    │     compact = header
-   │     full    = header + mode row + speed row + climate side
    ▼  4. ACTIONS  (act-*.js)       button press   → Home Assistant service call
-         act-fan, act-climate
+   │     act-fan
+   ▼  5. GESTURES (detect-gesture, act-card)  tap / hold / double tap → HA's standard actions
 ```
 
 | file | job |
@@ -70,7 +73,8 @@ hass + config
 | `src/nodes/read-*.js` | turn one entity into plain facts |
 | `src/nodes/pick-*.js` | decide colour tone, status words and icon |
 | `src/nodes/render-*.js` | draw one part of the card |
-| `src/nodes/act-*.js` | what each button does |
+| `src/nodes/act-*.js` | what each button does; act-card runs tap / hold / double tap |
+| `src/nodes/detect-gesture.js` | tells a tap from a hold or a double tap |
 | `src/nodes/styles.js` | all CSS, using theme variables |
 | `src/nodes/editor.js` | the visual editor |
 | `src/nodes/escape.js` | makes text safe for HTML |

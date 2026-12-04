@@ -1,8 +1,8 @@
 {
   "name": "room-air-card",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Home Assistant Lovelace card for air purifiers, with an optional heat/cool side",
+  "description": "Home Assistant Lovelace card for air purifiers",
   "license": "MIT",
   "scripts": {
     "build": "esbuild src/room-air-card.js --bundle --format=esm --outfile=dist/room-air-card.js"

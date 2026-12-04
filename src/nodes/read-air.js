@@ -1,22 +1,25 @@
 /**
- * read-air: the one air reading shown under the name (usually PM2.5).
- * In:  hass, config  (uses config.air_sensor, config.air_label, config.air_high)
- * Out: { value, unit, label, high } or null when not configured / not a number
- * "high" is true at or above config.air_high (default 15, the WHO 24-hour PM2.5 guideline).
+ * read-air: the air readings for this room (e.g. PM2.5 and PM10).
+ * In:  hass, config  (uses config.air_sensors, a list; config.air_sensor, one, still works)
+ * Out: list of { kind, label, value, unit }; empty when none set or none are numbers.
+ *      kind is the sensor's device class (e.g. "pm25", "pm10").
  */
-const DEVICE_CLASS_LABELS = { pm1: "PM1", pm25: "PM2.5", pm10: "PM10", aqi: "AQI" };
+const LABELS = { pm1: "PM1", pm25: "PM2.5", pm10: "PM10", aqi: "AQI" };
 
 export function readAir(hass, config) {
-  if (!config.air_sensor) return null;
-  const st = hass.states[config.air_sensor];
-  const value = st ? Number(st.state) : NaN;
-  if (!st || Number.isNaN(value)) return null;
-  const a = st.attributes;
-  const threshold = config.air_high ?? 15;
-  return {
-    value,
-    unit: a.unit_of_measurement || "",
-    label: config.air_label || DEVICE_CLASS_LABELS[a.device_class] || "",
-    high: value >= threshold,
-  };
+  const ids = config.air_sensors || (config.air_sensor ? [config.air_sensor] : []);
+  const readings = [];
+  for (const id of ids) {
+    const st = hass.states[id];
+    const value = st ? Number(st.state) : NaN;
+    if (!st || Number.isNaN(value)) continue;
+    const dc = st.attributes.device_class;
+    readings.push({
+      kind: dc || "",
+      label: LABELS[dc] || st.attributes.friendly_name || id,
+      value,
+      unit: st.attributes.unit_of_measurement || "",
+    });
+  }
+  return readings;
 }
