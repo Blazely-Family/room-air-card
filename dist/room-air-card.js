@@ -45,20 +45,26 @@ function readClimate(hass, config) {
 }
 
 // src/nodes/read-air.js
-var DEVICE_CLASS_LABELS = { pm1: "PM1", pm25: "PM2.5", pm10: "PM10", aqi: "AQI" };
+var LABELS = { pm1: "PM1", pm25: "PM2.5", pm10: "PM10", aqi: "AQI" };
+var WHO_24H_LIMITS = { pm25: 15, pm10: 45 };
 function readAir(hass, config) {
-  if (!config.air_sensor) return null;
-  const st = hass.states[config.air_sensor];
-  const value = st ? Number(st.state) : NaN;
-  if (!st || Number.isNaN(value)) return null;
-  const a = st.attributes;
-  const threshold = config.air_high ?? 15;
-  return {
-    value,
-    unit: a.unit_of_measurement || "",
-    label: config.air_label || DEVICE_CLASS_LABELS[a.device_class] || "",
-    high: value >= threshold
-  };
+  const ids = config.air_sensors || (config.air_sensor ? [config.air_sensor] : []);
+  const readings = [];
+  for (const id of ids) {
+    const st = hass.states[id];
+    const value = st ? Number(st.state) : NaN;
+    if (!st || Number.isNaN(value)) continue;
+    const dc = st.attributes.device_class;
+    const limit = WHO_24H_LIMITS[dc] ?? null;
+    readings.push({
+      label: LABELS[dc] || st.attributes.friendly_name || id,
+      value,
+      unit: st.attributes.unit_of_measurement || "",
+      limit,
+      high: limit !== null && value > limit
+    });
+  }
+  return readings;
 }
 
 // src/nodes/read-filter.js
@@ -66,7 +72,8 @@ function readFilter(hass, config) {
   if (!config.filter_sensor) return null;
   const st = hass.states[config.filter_sensor];
   const percent = st ? Number(st.state) : NaN;
-  return Number.isNaN(percent) ? null : { percent };
+  if (Number.isNaN(percent)) return null;
+  return { percent, due: percent <= (config.filter_due ?? 10) };
 }
 
 // src/nodes/pick-tone.js
@@ -94,20 +101,30 @@ function pickIcon({ fan }, config) {
   return config.icon || "mdi:air-purifier";
 }
 
+// src/nodes/pick-air-word.js
+function pickAirWord({ air }) {
+  if (!air || !air.length) return null;
+  const over = air.find((r) => r.high);
+  return over ? { text: `${over.label} high`, high: true } : { text: "Air good", high: false };
+}
+
 // src/nodes/escape.js
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
 // src/nodes/render-header.js
-function renderHeader({ facts, tone, status, icon }) {
+var part = (text, warn) => `<span class="${warn ? "warn" : ""}">${esc(text)}</span>`;
+function renderHeader({ facts, tone, status, icon, airWord }, detail = false) {
   const { fan, air, filter } = facts;
-  const bits = [`<span>${esc(status)}</span>`];
-  if (air) {
-    const label = air.label ? `${esc(air.label)} ` : "";
-    bits.push(`<span class="air ${air.high ? "high" : ""}"><ha-icon icon="mdi:blur"></ha-icon>${label}${esc(air.value)} ${esc(air.unit)}</span>`);
+  const bits = [part(status, false)];
+  if (detail) {
+    for (const r of air) bits.push(part(`${r.label} ${r.value}`, r.high));
+    if (filter) bits.push(part(`Filter ${filter.percent}%`, filter.due));
+  } else {
+    if (airWord) bits.push(part(airWord.text, airWord.high));
+    if (filter && filter.due) bits.push(part("Filter due", true));
   }
-  if (filter) bits.push(`<span><ha-icon icon="mdi:air-filter"></ha-icon>${esc(filter.percent)}%</span>`);
   return `
     <div class="header">
       <button class="icon ${tone}" data-action="toggle" aria-label="Toggle"><ha-icon icon="${esc(icon)}"></ha-icon></button>
@@ -246,12 +263,12 @@ function runCardAction(element, config, gesture) {
 
 // src/nodes/pipeline.js
 var READERS = { fan: readFan, climate: readClimate, air: readAir, filter: readFilter };
-var PICKERS = { tone: pickTone, status: pickStatus, icon: pickIcon };
+var PICKERS = { tone: pickTone, status: pickStatus, icon: pickIcon, airWord: pickAirWord };
 var LAYOUTS = {
   compact: (view) => `<div class="layout compact">${renderHeader(view)}</div>`,
   full: (view) => `
     <div class="layout full ${view.facts.climate ? "with-climate" : ""}">
-      <div class="purifier">${renderHeader(view)}${renderSpeedRow(view)}${renderModeRow(view)}</div>
+      <div class="purifier">${renderHeader(view, true)}${renderSpeedRow(view)}${renderModeRow(view)}</div>
       ${renderClimateSide(view)}
     </div>`
 };
@@ -287,9 +304,8 @@ var STYLES = `
   .name { font-weight: 500; font-size: 14px; line-height: 20px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .secondary { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
   .secondary > span { display: inline-flex; align-items: center; }
-  .secondary ha-icon { display: inline-flex; --mdc-icon-size: 14px; margin-right: 2px; }
   .secondary .sep { opacity: .6; }
-  .air.high { color: var(--warning-color, #ff9800); }
+  .secondary .warn { color: var(--warning-color, #ff9800); }
   button { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
   button.icon { width: 36px; height: 36px; flex: none; border-radius: 50%; --mdc-icon-size: 22px; }
   .row { display: flex; height: var(--rac-row-height); border-radius: var(--rac-radius); background: var(--rac-row-bg); overflow: hidden; }
@@ -311,24 +327,22 @@ var SCHEMA = [
   { name: "fan", required: true, selector: { entity: { domain: "fan" } } },
   { name: "name", selector: { text: {} } },
   { name: "layout", selector: { select: { mode: "dropdown", options: [{ value: "full", label: "Full (speed + mode rows)" }, { value: "compact", label: "Compact (one row)" }] } } },
-  { name: "air_sensor", selector: { entity: { domain: "sensor" } } },
-  { name: "air_label", selector: { text: {} } },
-  { name: "air_high", selector: { number: { min: 0, max: 500, mode: "box" } } },
+  { name: "air_sensors", selector: { entity: { domain: "sensor", multiple: true } } },
   { name: "filter_sensor", selector: { entity: { domain: "sensor" } } },
+  { name: "filter_due", selector: { number: { min: 0, max: 100, mode: "box", unit_of_measurement: "%" } } },
   { name: "climate", selector: { entity: { domain: "climate" } } },
   { name: "tap_action", selector: { ui_action: {} } },
   { name: "hold_action", selector: { ui_action: {} } },
   { name: "double_tap_action", selector: { ui_action: {} } },
   { name: "climate_modes", selector: { select: { multiple: true, options: ["off", "heat", "cool", "heat_cool", "auto", "fan_only", "dry"] } } }
 ];
-var LABELS = {
+var LABELS2 = {
   fan: "Purifier (fan entity)",
   name: "Name (optional)",
   layout: "Layout",
-  air_sensor: "Air sensor, e.g. PM2.5 (optional)",
-  air_label: "Air label (optional, defaults from sensor type)",
-  air_high: "Air reading turns amber at (default 15)",
-  filter_sensor: "Filter life % sensor (optional)",
+  air_sensors: "Air sensors, e.g. PM2.5 and PM10 (optional)",
+  filter_sensor: "Filter life left % sensor (optional)",
+  filter_due: "Filter due at or below (default 10%)",
   climate: "Heat/cool (climate entity, optional)",
   tap_action: "Tap (default: toggle)",
   hold_action: "Hold (default: nothing)",
@@ -348,7 +362,7 @@ var RoomAirCardEditor = class extends HTMLElement {
     if (!this._hass || !this._config) return;
     if (!this._form) {
       this._form = document.createElement("ha-form");
-      this._form.computeLabel = (s) => LABELS[s.name] || s.name;
+      this._form.computeLabel = (s) => LABELS2[s.name] || s.name;
       this._form.addEventListener("value-changed", (e) => this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: e.detail.value }, bubbles: true, composed: true })));
       this.appendChild(this._form);
     }

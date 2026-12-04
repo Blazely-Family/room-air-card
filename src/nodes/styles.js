@@ -24,9 +24,8 @@ export const STYLES = `
   .name { font-weight: 500; font-size: 14px; line-height: 20px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .secondary { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
   .secondary > span { display: inline-flex; align-items: center; }
-  .secondary ha-icon { display: inline-flex; --mdc-icon-size: 14px; margin-right: 2px; }
   .secondary .sep { opacity: .6; }
-  .air.high { color: var(--warning-color, #ff9800); }
+  .secondary .warn { color: var(--warning-color, #ff9800); }
   button { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
   button.icon { width: 36px; height: 36px; flex: none; border-radius: 50%; --mdc-icon-size: 22px; }
   .row { display: flex; height: var(--rac-row-height); border-radius: var(--rac-radius); background: var(--rac-row-bg); overflow: hidden; }
