@@ -1,0 +1,6 @@
+{
+  "name": "Room Air Card",
+  "filename": "room-air-card.js",
+  "render_readme": true,
+  "homeassistant": "2025.1.0"
+}
