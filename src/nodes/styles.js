@@ -25,7 +25,14 @@ export const STYLES = `
   .secondary { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
   .secondary > span { display: inline-flex; align-items: center; }
   .secondary .sep { opacity: .6; }
-  .secondary .warn { color: var(--warning-color, #ff9800); }
+  .secondary .due { color: var(--warning-color, #ff9800); }
+  .secondary ha-icon.due { --mdc-icon-size: 16px; margin-left: 6px; display: inline-flex; }
+  .band.good { color: var(--green-color, #4caf50); }
+  .band.moderate { color: var(--yellow-color, #ffeb3b); }
+  .band.sensitive { color: var(--orange-color, #ff9800); }
+  .band.unhealthy { color: var(--red-color, #f44336); }
+  .band.very-unhealthy { color: var(--purple-color, #9c27b0); }
+  .band.hazardous { color: #7e0023; }
   button { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
   button.icon { width: 36px; height: 36px; flex: none; border-radius: 50%; --mdc-icon-size: 22px; }
   .row { display: flex; height: var(--rac-row-height); border-radius: var(--rac-radius); background: var(--rac-row-bg); overflow: hidden; }

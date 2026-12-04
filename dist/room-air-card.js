@@ -46,7 +46,6 @@ function readClimate(hass, config) {
 
 // src/nodes/read-air.js
 var LABELS = { pm1: "PM1", pm25: "PM2.5", pm10: "PM10", aqi: "AQI" };
-var WHO_24H_LIMITS = { pm25: 15, pm10: 45 };
 function readAir(hass, config) {
   const ids = config.air_sensors || (config.air_sensor ? [config.air_sensor] : []);
   const readings = [];
@@ -55,13 +54,11 @@ function readAir(hass, config) {
     const value = st ? Number(st.state) : NaN;
     if (!st || Number.isNaN(value)) continue;
     const dc = st.attributes.device_class;
-    const limit = WHO_24H_LIMITS[dc] ?? null;
     readings.push({
+      kind: dc || "",
       label: LABELS[dc] || st.attributes.friendly_name || id,
       value,
-      unit: st.attributes.unit_of_measurement || "",
-      limit,
-      high: limit !== null && value > limit
+      unit: st.attributes.unit_of_measurement || ""
     });
   }
   return readings;
@@ -101,11 +98,25 @@ function pickIcon({ fan }, config) {
   return config.icon || "mdi:air-purifier";
 }
 
-// src/nodes/pick-air-word.js
-function pickAirWord({ air }) {
-  if (!air || !air.length) return null;
-  const over = air.find((r) => r.high);
-  return over ? { text: `${over.label} high`, high: true } : { text: "Air good", high: false };
+// src/nodes/pick-air-band.js
+var BANDS = ["good", "moderate", "sensitive", "unhealthy", "very-unhealthy", "hazardous"];
+var WORDS = { good: "Good", moderate: "Moderate", sensitive: "Sensitive", unhealthy: "Unhealthy", "very-unhealthy": "Very unhealthy", hazardous: "Hazardous" };
+var BREAKPOINTS = {
+  pm25: [9, 35.4, 55.4, 125.4, 225.4],
+  pm10: [54, 154, 254, 354, 424]
+};
+var bandFor = (kind, value) => {
+  const limits = BREAKPOINTS[kind];
+  const i = limits.findIndex((upper) => value <= upper);
+  return i === -1 ? BANDS.length - 1 : i;
+};
+function pickAirBand({ fan, air }) {
+  if (!fan || !fan.available || !fan.on) return null;
+  const scored = (air || []).filter((r) => BREAKPOINTS[r.kind]);
+  if (!scored.length) return null;
+  const readings = scored.map((r) => ({ label: r.label, value: r.value, band: BANDS[bandFor(r.kind, r.value)] }));
+  const band = BANDS[Math.max(...readings.map((r) => BANDS.indexOf(r.band)))];
+  return { word: WORDS[band], band, readings };
 }
 
 // src/nodes/escape.js
@@ -114,23 +125,23 @@ function esc(value) {
 }
 
 // src/nodes/render-header.js
-var part = (text, warn) => `<span class="${warn ? "warn" : ""}">${esc(text)}</span>`;
-function renderHeader({ facts, tone, status, icon, airWord }, detail = false) {
-  const { fan, air, filter } = facts;
-  const bits = [part(status, false)];
-  if (detail) {
-    for (const r of air) bits.push(part(`${r.label} ${r.value}`, r.high));
-    if (filter) bits.push(part(`Filter ${filter.percent}%`, filter.due));
-  } else {
-    if (airWord) bits.push(part(airWord.text, airWord.high));
-    if (filter && filter.due) bits.push(part("Filter due", true));
+var word = (text, cls = "") => `<span class="${cls}">${esc(text)}</span>`;
+var filterIcon = `<ha-icon class="due" icon="mdi:air-filter" title="Filter due"></ha-icon>`;
+function renderHeader({ facts, tone, status, icon, airBand }, detail = false) {
+  const { fan, filter } = facts;
+  const bits = [word(status)];
+  if (airBand) {
+    if (detail) for (const r of airBand.readings) bits.push(word(`${r.label} ${r.value}`, `band ${r.band}`));
+    else bits.push(word(airBand.word, `band ${airBand.band}`));
   }
+  if (detail && filter) bits.push(word(`Filter ${filter.percent}%`, filter.due ? "due" : ""));
+  const tail = filter && filter.due ? filterIcon : "";
   return `
     <div class="header">
       <button class="icon ${tone}" data-action="toggle" aria-label="Toggle"><ha-icon icon="${esc(icon)}"></ha-icon></button>
       <div class="text">
         <div class="name">${esc(fan ? fan.name : "")}</div>
-        <div class="secondary">${bits.join('<span class="sep">\xB7</span>')}</div>
+        <div class="secondary">${bits.join('<span class="sep">\xB7</span>')}${detail ? "" : tail}</div>
       </div>
     </div>`;
 }
@@ -263,7 +274,7 @@ function runCardAction(element, config, gesture) {
 
 // src/nodes/pipeline.js
 var READERS = { fan: readFan, climate: readClimate, air: readAir, filter: readFilter };
-var PICKERS = { tone: pickTone, status: pickStatus, icon: pickIcon, airWord: pickAirWord };
+var PICKERS = { tone: pickTone, status: pickStatus, icon: pickIcon, airBand: pickAirBand };
 var LAYOUTS = {
   compact: (view) => `<div class="layout compact">${renderHeader(view)}</div>`,
   full: (view) => `
@@ -305,7 +316,14 @@ var STYLES = `
   .secondary { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
   .secondary > span { display: inline-flex; align-items: center; }
   .secondary .sep { opacity: .6; }
-  .secondary .warn { color: var(--warning-color, #ff9800); }
+  .secondary .due { color: var(--warning-color, #ff9800); }
+  .secondary ha-icon.due { --mdc-icon-size: 16px; margin-left: 6px; display: inline-flex; }
+  .band.good { color: var(--green-color, #4caf50); }
+  .band.moderate { color: var(--yellow-color, #ffeb3b); }
+  .band.sensitive { color: var(--orange-color, #ff9800); }
+  .band.unhealthy { color: var(--red-color, #f44336); }
+  .band.very-unhealthy { color: var(--purple-color, #9c27b0); }
+  .band.hazardous { color: #7e0023; }
   button { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
   button.icon { width: 36px; height: 36px; flex: none; border-radius: 50%; --mdc-icon-size: 22px; }
   .row { display: flex; height: var(--rac-row-height); border-radius: var(--rac-radius); background: var(--rac-row-bg); overflow: hidden; }

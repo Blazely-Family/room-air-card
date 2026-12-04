@@ -1,31 +1,32 @@
 /**
  * render-header: icon + name + one line of words under it.
- * In:  view ({ facts, tone, status, icon, airWord }), detail (true on the full card)
+ * In:  view ({ facts, tone, status, icon, airBand }), detail (true on the full card)
  * Out: HTML string. The icon carries data-action="toggle".
- * Compact line: "Auto · Air good", plus "Filter due" only when the filter is due.
- * Full line:    "Auto · PM2.5 5 · PM10 5 · Filter 63%" (the actual numbers).
- * Anything over its limit, or a due filter, is shown in the warning colour.
+ * Compact line: "Auto · Good", the word coloured by its EPA band.
+ * Full line:    "Auto · PM2.5 5 · PM10 5", the actual numbers, each coloured by its own band.
+ * While the purifier is off there is no air band, so the line is just "Off" (no stale readings).
+ * A due filter adds an amber filter icon at the end (the full card also shows its %).
  */
 import { esc } from "./escape.js";
 
-const part = (text, warn) => `<span class="${warn ? "warn" : ""}">${esc(text)}</span>`;
+const word = (text, cls = "") => `<span class="${cls}">${esc(text)}</span>`;
+const filterIcon = `<ha-icon class="due" icon="mdi:air-filter" title="Filter due"></ha-icon>`;
 
-export function renderHeader({ facts, tone, status, icon, airWord }, detail = false) {
-  const { fan, air, filter } = facts;
-  const bits = [part(status, false)];
-  if (detail) {
-    for (const r of air) bits.push(part(`${r.label} ${r.value}`, r.high));
-    if (filter) bits.push(part(`Filter ${filter.percent}%`, filter.due));
-  } else {
-    if (airWord) bits.push(part(airWord.text, airWord.high));
-    if (filter && filter.due) bits.push(part("Filter due", true));
+export function renderHeader({ facts, tone, status, icon, airBand }, detail = false) {
+  const { fan, filter } = facts;
+  const bits = [word(status)];
+  if (airBand) {
+    if (detail) for (const r of airBand.readings) bits.push(word(`${r.label} ${r.value}`, `band ${r.band}`));
+    else bits.push(word(airBand.word, `band ${airBand.band}`));
   }
+  if (detail && filter) bits.push(word(`Filter ${filter.percent}%`, filter.due ? "due" : ""));
+  const tail = filter && filter.due ? filterIcon : "";
   return `
     <div class="header">
       <button class="icon ${tone}" data-action="toggle" aria-label="Toggle"><ha-icon icon="${esc(icon)}"></ha-icon></button>
       <div class="text">
         <div class="name">${esc(fan ? fan.name : "")}</div>
-        <div class="secondary">${bits.join('<span class="sep">·</span>')}</div>
+        <div class="secondary">${bits.join('<span class="sep">·</span>')}${detail ? "" : tail}</div>
       </div>
     </div>`;
 }
