@@ -11,6 +11,9 @@ const SCHEMA = [
   { name: "air_high", selector: { number: { min: 0, max: 500, mode: "box" } } },
   { name: "filter_sensor", selector: { entity: { domain: "sensor" } } },
   { name: "climate", selector: { entity: { domain: "climate" } } },
+  { name: "tap_action", selector: { ui_action: {} } },
+  { name: "hold_action", selector: { ui_action: {} } },
+  { name: "double_tap_action", selector: { ui_action: {} } },
   { name: "climate_modes", selector: { select: { multiple: true, options: ["off", "heat", "cool", "heat_cool", "auto", "fan_only", "dry"] } } },
 ];
 
@@ -23,6 +26,9 @@ const LABELS = {
   air_high: "Air reading turns amber at (default 15)",
   filter_sensor: "Filter life % sensor (optional)",
   climate: "Heat/cool (climate entity, optional)",
+  tap_action: "Tap (default: toggle)",
+  hold_action: "Hold (default: nothing)",
+  double_tap_action: "Double tap (default: more info)",
   climate_modes: "Heat/cool buttons to show (blank = all)",
 };
 

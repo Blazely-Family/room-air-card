@@ -3,11 +3,11 @@
  * The card owns one ha-card and only swaps the inside of it, so theme/card-mod styling sticks.
  * All the real work lives in ./nodes; see ./nodes/pipeline.js for the wiring.
  */
-import { buildView, LAYOUTS, ACTIONS } from "./nodes/pipeline.js";
+import { buildView, LAYOUTS, ACTIONS, GESTURES } from "./nodes/pipeline.js";
 import { STYLES } from "./nodes/styles.js";
 import { RoomAirCardEditor } from "./nodes/editor.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 class RoomAirCard extends HTMLElement {
   static getConfigElement() { return document.createElement("room-air-card-editor"); }
@@ -47,6 +47,7 @@ class RoomAirCard extends HTMLElement {
     this._body = root.querySelector(".body");
     this._body.style.height = "100%";
     this._card.addEventListener("click", (e) => this._onClick(e));
+    GESTURES.detect(this._card, (gesture) => GESTURES.run(this, this._config, gesture));
   }
 
   _onClick(e) {

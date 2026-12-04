@@ -3,7 +3,8 @@
  *   1. READERS  hass + config      -> facts   (each reader fills one key)
  *   2. PICKERS  facts + config     -> view    (tone, words, icon)
  *   3. LAYOUTS  view               -> HTML    (by layout name)
- *   4. ACTIONS  data-action name   -> service call
+ *   4. ACTIONS  data-action name   -> service call   (buttons)
+ *   5. GESTURES tap / hold / double tap on the card body -> HA's standard actions
  * To add a feature, add a node file and list it here.
  */
 import { readFan } from "./read-fan.js";
@@ -19,6 +20,8 @@ import { renderModeRow } from "./render-mode-row.js";
 import { renderClimateSide } from "./render-climate-side.js";
 import { fanActions } from "./act-fan.js";
 import { climateActions } from "./act-climate.js";
+import { detectGesture } from "./detect-gesture.js";
+import { runCardAction } from "./act-card.js";
 
 export const READERS = { fan: readFan, climate: readClimate, air: readAir, filter: readFilter };
 
@@ -34,6 +37,8 @@ export const LAYOUTS = {
 };
 
 export const ACTIONS = { ...fanActions, ...climateActions };
+
+export const GESTURES = { detect: detectGesture, run: runCardAction };
 
 /** Runs stages 1-2. In: hass, config. Out: view = { facts, tone, status, icon }. */
 export function buildView(hass, config) {

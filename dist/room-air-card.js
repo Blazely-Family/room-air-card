@@ -186,6 +186,64 @@ var climateActions = {
   }
 };
 
+// src/nodes/detect-gesture.js
+var HOLD_MS = 500;
+var DOUBLE_MS = 250;
+function detectGesture(element, onGesture) {
+  let holdTimer = null;
+  let held = false;
+  let tapTimer = null;
+  element.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("[data-action]")) return;
+    held = false;
+    holdTimer = setTimeout(() => {
+      held = true;
+      onGesture("hold");
+    }, HOLD_MS);
+  });
+  const cancelHold = () => {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  };
+  element.addEventListener("pointercancel", cancelHold);
+  element.addEventListener("pointerleave", cancelHold);
+  element.addEventListener("pointerup", (e) => {
+    if (e.target.closest("[data-action]")) return;
+    cancelHold();
+    if (held) return;
+    if (tapTimer) {
+      clearTimeout(tapTimer);
+      tapTimer = null;
+      onGesture("double_tap");
+    } else {
+      tapTimer = setTimeout(() => {
+        tapTimer = null;
+        onGesture("tap");
+      }, DOUBLE_MS);
+    }
+  });
+}
+
+// src/nodes/act-card.js
+var DEFAULT_ACTIONS = {
+  tap_action: { action: "toggle" },
+  hold_action: { action: "none" },
+  double_tap_action: { action: "more-info" }
+};
+function runCardAction(element, config, gesture) {
+  const actionConfig = {
+    entity: config.fan,
+    tap_action: config.tap_action || DEFAULT_ACTIONS.tap_action,
+    hold_action: config.hold_action || DEFAULT_ACTIONS.hold_action,
+    double_tap_action: config.double_tap_action || DEFAULT_ACTIONS.double_tap_action
+  };
+  element.dispatchEvent(new CustomEvent("hass-action", {
+    detail: { config: actionConfig, action: gesture },
+    bubbles: true,
+    composed: true
+  }));
+}
+
 // src/nodes/pipeline.js
 var READERS = { fan: readFan, climate: readClimate, air: readAir, filter: readFilter };
 var PICKERS = { tone: pickTone, status: pickStatus, icon: pickIcon };
@@ -198,6 +256,7 @@ var LAYOUTS = {
     </div>`
 };
 var ACTIONS = { ...fanActions, ...climateActions };
+var GESTURES = { detect: detectGesture, run: runCardAction };
 function buildView(hass, config) {
   const facts = {};
   for (const [key, read] of Object.entries(READERS)) facts[key] = read(hass, config);
@@ -257,6 +316,9 @@ var SCHEMA = [
   { name: "air_high", selector: { number: { min: 0, max: 500, mode: "box" } } },
   { name: "filter_sensor", selector: { entity: { domain: "sensor" } } },
   { name: "climate", selector: { entity: { domain: "climate" } } },
+  { name: "tap_action", selector: { ui_action: {} } },
+  { name: "hold_action", selector: { ui_action: {} } },
+  { name: "double_tap_action", selector: { ui_action: {} } },
   { name: "climate_modes", selector: { select: { multiple: true, options: ["off", "heat", "cool", "heat_cool", "auto", "fan_only", "dry"] } } }
 ];
 var LABELS = {
@@ -268,6 +330,9 @@ var LABELS = {
   air_high: "Air reading turns amber at (default 15)",
   filter_sensor: "Filter life % sensor (optional)",
   climate: "Heat/cool (climate entity, optional)",
+  tap_action: "Tap (default: toggle)",
+  hold_action: "Hold (default: nothing)",
+  double_tap_action: "Double tap (default: more info)",
   climate_modes: "Heat/cool buttons to show (blank = all)"
 };
 var RoomAirCardEditor = class extends HTMLElement {
@@ -294,7 +359,7 @@ var RoomAirCardEditor = class extends HTMLElement {
 };
 
 // src/room-air-card.js
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 var RoomAirCard = class extends HTMLElement {
   static getConfigElement() {
     return document.createElement("room-air-card-editor");
@@ -338,6 +403,7 @@ var RoomAirCard = class extends HTMLElement {
     this._body = root.querySelector(".body");
     this._body.style.height = "100%";
     this._card.addEventListener("click", (e) => this._onClick(e));
+    GESTURES.detect(this._card, (gesture) => GESTURES.run(this, this._config, gesture));
   }
   _onClick(e) {
     const btn = e.target.closest("[data-action]");
