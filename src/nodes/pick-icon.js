@@ -3,7 +3,7 @@
  * In:  facts  ({ fan }), config (config.icon overrides when the fan is on)
  * Out: mdi icon name
  */
-const PRESET_ICONS = { auto: "mdi:fan-auto", sleep: "mdi:sleep" };
+const PRESET_ICONS = { auto: "mdi:fan-auto", sleep: "mdi:power-sleep" };
 
 export function pickIcon({ fan }, config) {
   if (!fan || !fan.on) return "mdi:fan-off";

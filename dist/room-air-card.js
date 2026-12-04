@@ -22,28 +22,6 @@ function readFan(hass, config) {
   };
 }
 
-// src/nodes/read-climate.js
-function readClimate(hass, config) {
-  if (!config.climate) return null;
-  const st = hass.states[config.climate];
-  if (!st) return null;
-  const a = st.attributes;
-  const all = Array.isArray(a.hvac_modes) ? a.hvac_modes : [];
-  const wanted = Array.isArray(config.climate_modes) && config.climate_modes.length ? config.climate_modes : all;
-  return {
-    id: config.climate,
-    available: st.state !== "unavailable" && st.state !== "unknown",
-    mode: st.state,
-    modes: wanted.filter((m) => all.includes(m)),
-    target: a.temperature ?? null,
-    current: a.current_temperature ?? null,
-    unit: hass.config?.unit_system?.temperature || "\xB0C",
-    min: a.min_temp ?? 7,
-    max: a.max_temp ?? 35,
-    stepSize: a.target_temp_step || 0.5
-  };
-}
-
 // src/nodes/read-air.js
 var LABELS = { pm1: "PM1", pm25: "PM2.5", pm10: "PM10", aqi: "AQI" };
 function readAir(hass, config) {
@@ -90,7 +68,7 @@ function pickStatus({ fan }) {
 }
 
 // src/nodes/pick-icon.js
-var PRESET_ICONS = { auto: "mdi:fan-auto", sleep: "mdi:sleep" };
+var PRESET_ICONS = { auto: "mdi:fan-auto", sleep: "mdi:power-sleep" };
 function pickIcon({ fan }, config) {
   if (!fan || !fan.on) return "mdi:fan-off";
   if (fan.preset) return PRESET_ICONS[fan.preset] || config.icon || "mdi:air-purifier";
@@ -100,7 +78,7 @@ function pickIcon({ fan }, config) {
 
 // src/nodes/pick-air-band.js
 var BANDS = ["good", "moderate", "sensitive", "unhealthy", "very-unhealthy", "hazardous"];
-var WORDS = { good: "Good", moderate: "Moderate", sensitive: "Sensitive", unhealthy: "Unhealthy", "very-unhealthy": "Very unhealthy", hazardous: "Hazardous" };
+var WORDS = { good: "Air good", moderate: "Air moderate", sensitive: "Air sensitive", unhealthy: "Air unhealthy", "very-unhealthy": "Air very unhealthy", hazardous: "Air hazardous" };
 var BREAKPOINTS = {
   pm25: [9, 35.4, 55.4, 125.4, 225.4],
   pm10: [54, 154, 254, 354, 424]
@@ -127,73 +105,37 @@ function esc(value) {
 // src/nodes/render-header.js
 var word = (text, cls = "") => `<span class="${cls}">${esc(text)}</span>`;
 var filterIcon = `<ha-icon class="due" icon="mdi:air-filter" title="Filter due"></ha-icon>`;
-function renderHeader({ facts, tone, status, icon, airBand }, detail = false) {
+function renderHeader({ facts, tone, status, icon, airBand }) {
   const { fan, filter } = facts;
   const bits = [word(status)];
-  if (airBand) {
-    if (detail) for (const r of airBand.readings) bits.push(word(`${r.label} ${r.value}`, `band ${r.band}`));
-    else bits.push(word(airBand.word, `band ${airBand.band}`));
-  }
-  if (detail && filter) bits.push(word(`Filter ${filter.percent}%`, filter.due ? "due" : ""));
+  if (airBand) bits.push(word(airBand.word, `band ${airBand.band}`));
   const tail = filter && filter.due ? filterIcon : "";
   return `
     <div class="header">
       <button class="icon ${tone}" data-action="toggle" aria-label="Toggle"><ha-icon icon="${esc(icon)}"></ha-icon></button>
       <div class="text">
         <div class="name">${esc(fan ? fan.name : "")}</div>
-        <div class="secondary">${bits.join('<span class="sep">\xB7</span>')}${detail ? "" : tail}</div>
+        <div class="secondary">${bits.join('<span class="sep">\xB7</span>')}${tail}</div>
       </div>
     </div>`;
 }
 
-// src/nodes/render-speed-row.js
-function renderSpeedRow({ facts, tone }) {
-  const { fan } = facts;
-  if (!fan || !fan.steps) return "";
-  const buttons = [];
-  for (let i = 1; i <= fan.steps; i++) {
-    const active = fan.manual && fan.step === i;
-    const icon = i <= 3 ? `mdi:fan-speed-${i}` : "mdi:fan";
-    buttons.push(`<button class="${active ? `active ${tone}` : ""}" data-action="speed" data-value="${i}" aria-label="Speed ${i}"><ha-icon icon="${icon}"></ha-icon></button>`);
-  }
-  return `<div class="row">${buttons.join("")}</div>`;
-}
-
-// src/nodes/render-mode-row.js
-var PRESET_ICONS2 = { auto: "mdi:fan-auto", sleep: "mdi:sleep" };
-function renderModeRow({ facts, tone }) {
+// src/nodes/render-mode-pill.js
+var PRESET_LOOK = { auto: { text: "Auto" }, sleep: { icon: "mdi:power-sleep" } };
+var segment = (active, cls, action, value, label, inner) => `<button class="${active ? `active ${cls}` : ""}" data-action="${action}"${value !== null ? ` data-value="${esc(value)}"` : ""} aria-label="${esc(label)}">${inner}</button>`;
+var iconOrText = ({ icon, text }, fallback) => icon ? `<ha-icon icon="${icon}"></ha-icon>` : `<span>${esc(text || fallback)}</span>`;
+function renderModePill({ facts, tone }) {
   const { fan } = facts;
   if (!fan) return "";
-  const off = `<button class="${!fan.on ? "active off" : ""}" data-action="off" aria-label="Off"><ha-icon icon="mdi:power"></ha-icon></button>`;
-  const presets = fan.presets.map((p) => {
-    const active = fan.on && fan.preset === p;
-    const icon = PRESET_ICONS2[p] || "mdi:fan";
-    return `<button class="${active ? `active ${tone}` : ""}" data-action="preset" data-value="${esc(p)}" aria-label="${esc(p)}"><ha-icon icon="${icon}"></ha-icon></button>`;
-  });
-  return `<div class="row">${off}${presets.join("")}</div>`;
-}
-
-// src/nodes/render-climate-side.js
-var MODE_ICONS = { off: "mdi:power", heat: "mdi:fire", cool: "mdi:snowflake", heat_cool: "mdi:sun-snowflake-variant", auto: "mdi:thermostat-auto", fan_only: "mdi:fan", dry: "mdi:water-percent" };
-function renderClimateSide({ facts }) {
-  const c = facts.climate;
-  if (!c) return "";
-  const target = c.target == null ? "\u2013" : `${c.target} ${esc(c.unit)}`;
-  const current = c.current == null ? "" : `<div class="secondary"><ha-icon icon="mdi:thermometer"></ha-icon>${esc(c.current)} ${esc(c.unit)}</div>`;
-  const modes = c.modes.map((m) => {
-    const active = c.mode === m;
-    return `<button class="${active ? `active ${m === "off" ? "off" : m}` : ""}" data-action="hvac" data-value="${esc(m)}" aria-label="${esc(m)}"><ha-icon icon="${MODE_ICONS[m] || "mdi:thermostat"}"></ha-icon></button>`;
-  });
-  return `
-    <div class="climate">
-      ${current || '<div class="secondary">&nbsp;</div>'}
-      <div class="row target">
-        <button data-action="temp" data-value="-1" aria-label="Lower"><ha-icon icon="mdi:minus"></ha-icon></button>
-        <span class="value">${target}</span>
-        <button data-action="temp" data-value="1" aria-label="Raise"><ha-icon icon="mdi:plus"></ha-icon></button>
-      </div>
-      <div class="row">${modes.join("")}</div>
-    </div>`;
+  const parts = [segment(!fan.on, "off", "off", null, "Off", `<ha-icon icon="mdi:power"></ha-icon>`)];
+  for (const p of fan.presets) {
+    const look = PRESET_LOOK[p] || { text: p.charAt(0).toUpperCase() + p.slice(1) };
+    parts.push(segment(fan.on && fan.preset === p, tone, "preset", p, p, iconOrText(look, p)));
+  }
+  for (let i = 1; i <= (fan.steps || 0); i++) {
+    parts.push(segment(fan.on && fan.manual && fan.step === i, tone, "speed", i, `Speed ${i}`, `<span>${i}</span>`));
+  }
+  return `<div class="row pill">${parts.join("")}</div>`;
 }
 
 // src/nodes/act-fan.js
@@ -202,16 +144,6 @@ var fanActions = {
   off: (hass, { fan }) => hass.callService("fan", "turn_off", { entity_id: fan.id }),
   preset: (hass, { fan }, value) => hass.callService("fan", "set_preset_mode", { entity_id: fan.id, preset_mode: value }),
   speed: (hass, { fan }, value) => hass.callService("fan", "set_percentage", { entity_id: fan.id, percentage: Math.min(100, Math.round(Number(value) * fan.stepPct)) })
-};
-
-// src/nodes/act-climate.js
-var climateActions = {
-  hvac: (hass, { climate }, value) => hass.callService("climate", "set_hvac_mode", { entity_id: climate.id, hvac_mode: value }),
-  temp: (hass, { climate }, value) => {
-    if (climate.target == null) return void 0;
-    const next = Math.min(climate.max, Math.max(climate.min, climate.target + Number(value) * climate.stepSize));
-    return hass.callService("climate", "set_temperature", { entity_id: climate.id, temperature: next });
-  }
 };
 
 // src/nodes/detect-gesture.js
@@ -273,17 +205,13 @@ function runCardAction(element, config, gesture) {
 }
 
 // src/nodes/pipeline.js
-var READERS = { fan: readFan, climate: readClimate, air: readAir, filter: readFilter };
+var READERS = { fan: readFan, air: readAir, filter: readFilter };
 var PICKERS = { tone: pickTone, status: pickStatus, icon: pickIcon, airBand: pickAirBand };
 var LAYOUTS = {
-  compact: (view) => `<div class="layout compact">${renderHeader(view)}</div>`,
-  full: (view) => `
-    <div class="layout full ${view.facts.climate ? "with-climate" : ""}">
-      <div class="purifier">${renderHeader(view, true)}${renderSpeedRow(view)}${renderModeRow(view)}</div>
-      ${renderClimateSide(view)}
-    </div>`
+  full: (view) => `<div class="layout full">${renderHeader(view)}${renderModePill(view)}</div>`,
+  compact: (view) => `<div class="layout compact">${renderHeader(view)}</div>`
 };
-var ACTIONS = { ...fanActions, ...climateActions };
+var ACTIONS = { ...fanActions };
 var GESTURES = { detect: detectGesture, run: runCardAction };
 function buildView(hass, config) {
   const facts = {};
@@ -299,17 +227,13 @@ var STYLES = `
     --rac-calm: var(--state-fan-on-color, var(--state-active-color, #ffb300));
     --rac-manual: var(--red-color, #f44336);
     --rac-off: var(--state-inactive-color, var(--disabled-color, #9e9e9e));
-    --rac-heat: var(--state-climate-heat-color, var(--deep-orange-color, #ff7043));
-    --rac-cool: var(--state-climate-cool-color, var(--blue-color, #2196f3));
     --rac-row-bg: color-mix(in srgb, var(--primary-text-color) 6%, transparent);
     --rac-row-height: var(--feature-height, 42px);
     --rac-radius: var(--feature-border-radius, 12px);
   }
   ha-card { height: 100%; box-sizing: border-box; padding: 10px; overflow: hidden; }
-  .layout { height: 100%; display: flex; gap: 10px; }
-  .layout.compact { align-items: center; }
-  .purifier, .climate { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; justify-content: space-between; }
-  .climate { flex: 0 0 38%; padding-left: 10px; border-left: 1px solid var(--divider-color, rgba(127,127,127,.2)); }
+  .layout { height: 100%; display: flex; flex-direction: column; gap: 8px; justify-content: space-between; }
+  .layout.compact { justify-content: center; }
   .header { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .text { min-width: 0; }
   .name { font-weight: 500; font-size: 14px; line-height: 20px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -327,14 +251,11 @@ var STYLES = `
   button { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
   button.icon { width: 36px; height: 36px; flex: none; border-radius: 50%; --mdc-icon-size: 22px; }
   .row { display: flex; height: var(--rac-row-height); border-radius: var(--rac-radius); background: var(--rac-row-bg); overflow: hidden; }
-  .row button { flex: 1; height: 100%; color: var(--secondary-text-color); --mdc-icon-size: 20px; }
-  .row.target { align-items: center; }
-  .row.target .value { flex: 1.4; text-align: center; font-size: 15px; color: var(--primary-text-color); }
+  .row button { flex: 1; height: 100%; color: var(--secondary-text-color); font-size: 14px; --mdc-icon-size: 20px; }
+  .row button.active.off { color: var(--primary-text-color); background: color-mix(in srgb, var(--rac-off) 30%, transparent); }
   .off      { --rac-tone: var(--rac-off); }
   .calm     { --rac-tone: var(--rac-calm); }
   .manual   { --rac-tone: var(--rac-manual); }
-  .heat     { --rac-tone: var(--rac-heat); }
-  .cool, .heat_cool, .auto { --rac-tone: var(--rac-cool); }
   .unavailable { --rac-tone: var(--rac-off); opacity: .5; }
   button.icon { color: var(--rac-tone); background: color-mix(in srgb, var(--rac-tone) 20%, transparent); }
   .row button.active { color: var(--rac-tone); background: color-mix(in srgb, var(--rac-tone) 25%, transparent); }
@@ -344,15 +265,13 @@ var STYLES = `
 var SCHEMA = [
   { name: "fan", required: true, selector: { entity: { domain: "fan" } } },
   { name: "name", selector: { text: {} } },
-  { name: "layout", selector: { select: { mode: "dropdown", options: [{ value: "full", label: "Full (speed + mode rows)" }, { value: "compact", label: "Compact (one row)" }] } } },
+  { name: "layout", selector: { select: { mode: "dropdown", options: [{ value: "full", label: "Full (with controls, 2 rows)" }, { value: "compact", label: "Compact (1 row; double tap for controls)" }] } } },
   { name: "air_sensors", selector: { entity: { domain: "sensor", multiple: true } } },
   { name: "filter_sensor", selector: { entity: { domain: "sensor" } } },
   { name: "filter_due", selector: { number: { min: 0, max: 100, mode: "box", unit_of_measurement: "%" } } },
-  { name: "climate", selector: { entity: { domain: "climate" } } },
   { name: "tap_action", selector: { ui_action: {} } },
   { name: "hold_action", selector: { ui_action: {} } },
-  { name: "double_tap_action", selector: { ui_action: {} } },
-  { name: "climate_modes", selector: { select: { multiple: true, options: ["off", "heat", "cool", "heat_cool", "auto", "fan_only", "dry"] } } }
+  { name: "double_tap_action", selector: { ui_action: {} } }
 ];
 var LABELS2 = {
   fan: "Purifier (fan entity)",
@@ -361,11 +280,9 @@ var LABELS2 = {
   air_sensors: "Air sensors, e.g. PM2.5 and PM10 (optional)",
   filter_sensor: "Filter life left % sensor (optional)",
   filter_due: "Filter due at or below (default 10%)",
-  climate: "Heat/cool (climate entity, optional)",
   tap_action: "Tap (default: toggle)",
   hold_action: "Hold (default: nothing)",
-  double_tap_action: "Double tap (default: more info)",
-  climate_modes: "Heat/cool buttons to show (blank = all)"
+  double_tap_action: "Double tap (default: more info)"
 };
 var RoomAirCardEditor = class extends HTMLElement {
   setConfig(config) {
@@ -412,10 +329,10 @@ var RoomAirCard = class extends HTMLElement {
   }
   getGridOptions() {
     if (this._config?.layout === "compact") return { columns: 6, rows: 1, min_rows: 1 };
-    return { columns: this._config?.climate ? 12 : 6, rows: 3, min_rows: 3 };
+    return { columns: 6, rows: 2, min_rows: 2 };
   }
   getCardSize() {
-    return this._config?.layout === "compact" ? 1 : 3;
+    return this._config?.layout === "compact" ? 1 : 2;
   }
   _render() {
     if (!this._hass || !this._config) return;
@@ -449,6 +366,6 @@ if (!customElements.get("room-air-card-editor")) customElements.define("room-air
 if (!customElements.get("room-air-card")) customElements.define("room-air-card", RoomAirCard);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "room-air-card")) {
-  window.customCards.push({ type: "room-air-card", name: "Room Air Card", description: "Air purifier controls with an optional heat/cool side, for any brand.", preview: true });
+  window.customCards.push({ type: "room-air-card", name: "Room Air Card", description: "Air purifier controls and air quality, for any brand.", preview: true });
 }
 console.info(`%c ROOM-AIR-CARD %c ${VERSION} `, "background:#ffb300;color:#000", "");

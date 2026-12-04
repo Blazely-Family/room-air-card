@@ -27,9 +27,9 @@ class RoomAirCard extends HTMLElement {
 
   getGridOptions() {
     if (this._config?.layout === "compact") return { columns: 6, rows: 1, min_rows: 1 };
-    return { columns: this._config?.climate ? 12 : 6, rows: 3, min_rows: 3 };
+    return { columns: 6, rows: 2, min_rows: 2 };
   }
-  getCardSize() { return this._config?.layout === "compact" ? 1 : 3; }
+  getCardSize() { return this._config?.layout === "compact" ? 1 : 2; }
 
   _render() {
     if (!this._hass || !this._config) return;
@@ -64,6 +64,6 @@ if (!customElements.get("room-air-card")) customElements.define("room-air-card",
 
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "room-air-card")) {
-  window.customCards.push({ type: "room-air-card", name: "Room Air Card", description: "Air purifier controls with an optional heat/cool side, for any brand.", preview: true });
+  window.customCards.push({ type: "room-air-card", name: "Room Air Card", description: "Air purifier controls and air quality, for any brand.", preview: true });
 }
 console.info(`%c ROOM-AIR-CARD %c ${VERSION} `, "background:#ffb300;color:#000", "");
